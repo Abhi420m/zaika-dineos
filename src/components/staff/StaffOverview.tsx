@@ -17,13 +17,17 @@ import {
   RotateCcw,
   PlusCircle,
   ArrowRight,
-  ShieldCheck
+  ShieldCheck,
+  Zap
 } from 'lucide-react';
+import { SAAS_PLANS } from '../../data/seedData';
 
 export const StaffOverview: React.FC = () => {
   const {
     tables,
     orders,
+    activeTenant,
+    restaurantProfile,
     activeOrdersCount,
     totalSalesToday,
     occupiedTablesCount,
@@ -33,8 +37,11 @@ export const StaffOverview: React.FC = () => {
     setGuestTab,
     callWaiter,
     setRestaurantSetupModalOpen,
+    setSaasBillingModalOpen,
     resetDemoData
   } = useDineOS();
+
+  const currentPlan = SAAS_PLANS.find(p => p.id === activeTenant.plan) || SAAS_PLANS[1];
 
   // Simulated activity feed entries
   const recentActivities = [
@@ -54,23 +61,30 @@ export const StaffOverview: React.FC = () => {
             <BarChart3 className="w-6 h-6" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg font-black text-white tracking-tight">
-                Restaurant Executive Command & Real-Time KPIs
+                {restaurantProfile.name} • Executive Command
               </h2>
               <span className="text-xs bg-emerald-500/10 text-emerald-400 font-bold px-2 py-0.5 rounded-full border border-emerald-500/30 flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                DineOS Engine Online
+                {currentPlan.name} ({activeTenant.subscriptionStatus === 'trial' ? `${activeTenant.trialDaysLeft}d Trial` : 'Active'})
               </span>
             </div>
             <p className="text-xs text-slate-400">
-              Shift manager analytics, station throughput, and floor health
+              Shift manager analytics, station throughput, and multi-tenant SaaS controls
             </p>
           </div>
         </div>
 
-        {/* Demo simulator tools */}
-        <div className="flex items-center gap-2">
+        {/* Demo simulator & SaaS tools */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => setSaasBillingModalOpen(true)}
+            className="px-3 py-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
+          >
+            <Zap className="w-3.5 h-3.5 text-purple-400" />
+            <span>SaaS Plan & Billing</span>
+          </button>
           <button
             onClick={() => setRestaurantSetupModalOpen(true)}
             className="px-3 py-1.5 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 border border-blue-500/30 text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"

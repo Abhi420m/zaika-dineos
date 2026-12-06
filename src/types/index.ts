@@ -144,3 +144,42 @@ export interface RestaurantProfile {
   adminPin: string; // Master pin to view revenue & settings
   isRegistered: boolean;
 }
+
+export type SaasPlanId = 'starter' | 'growth' | 'enterprise';
+
+export interface SaasPlan {
+  id: SaasPlanId;
+  name: string;
+  tagline: string;
+  badge?: string;
+  priceMonthly: number;
+  priceAnnual: number; // Per-month effective rate when billed annually
+  maxTables: number;
+  monthlyOrderLimit: number | 'Unlimited';
+  features: string[];
+  highlighted?: boolean;
+}
+
+export interface SaasInvoice {
+  id: string;
+  date: string;
+  planName: string;
+  amount: number;
+  status: 'PAID' | 'TRIAL';
+}
+
+export interface TenantWorkspace {
+  id: string; // e.g. 'zaika', 'royal-spice', 'chai-junction'
+  plan: SaasPlanId;
+  billingCycle: 'monthly' | 'annual';
+  subscriptionStatus: 'active' | 'trial';
+  trialDaysLeft: number;
+  createdAt: number;
+  wifiSsid: string;
+  wifiPassword: string;
+  profile: RestaurantProfile;
+  menu: MenuItem[];
+  tables: TableInfo[];
+  orders: Order[];
+  invoices: SaasInvoice[];
+}

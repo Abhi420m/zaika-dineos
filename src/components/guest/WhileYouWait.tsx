@@ -26,6 +26,8 @@ import {
 export const WhileYouWait: React.FC = () => {
   const {
     activeTable,
+    activeTenant,
+    restaurantProfile,
     getCurrentOrderForTable,
     selectedTableId,
     setGuestTab
@@ -37,7 +39,7 @@ export const WhileYouWait: React.FC = () => {
   const [copiedWifi, setCopiedWifi] = useState<boolean>(false);
 
   const handleCopyWifi = () => {
-    navigator.clipboard.writeText(WIFI_INFO.password);
+    navigator.clipboard.writeText(activeTenant.wifiPassword || WIFI_INFO.password);
     sounds.playTap();
     setCopiedWifi(true);
     setTimeout(() => setCopiedWifi(false), 2500);
@@ -262,12 +264,12 @@ export const WhileYouWait: React.FC = () => {
           <div className="bg-slate-950 rounded-xl p-2.5 border border-slate-800 space-y-1 mb-2">
             <div className="text-[11px] text-slate-400 flex justify-between">
               <span>Network SSID:</span>
-              <span className="font-mono font-bold text-white">{WIFI_INFO.ssid}</span>
+              <span className="font-mono font-bold text-white">{activeTenant.wifiSsid || WIFI_INFO.ssid}</span>
             </div>
             <div className="text-[11px] text-slate-400 flex justify-between items-center">
               <span>Password:</span>
               <span className="font-mono font-black text-amber-400 tracking-wider">
-                {WIFI_INFO.password}
+                {activeTenant.wifiPassword || WIFI_INFO.password}
               </span>
             </div>
           </div>
@@ -301,7 +303,7 @@ export const WhileYouWait: React.FC = () => {
               <div className="p-1.5 rounded-lg bg-purple-500/10 text-purple-400 border border-purple-500/30">
                 <Gift className="w-4 h-4" />
               </div>
-              <h4 className="text-xs font-bold text-white">Zaika Rewards</h4>
+              <h4 className="text-xs font-bold text-white truncate max-w-[130px]">{restaurantProfile.name} Rewards</h4>
             </div>
             <span className="text-[10px] font-extrabold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
               {REWARDS_INFO.tier}

@@ -11,15 +11,52 @@ import {
   WaiterCall,
   PortionSize,
   SpiceLevel,
-  RestaurantProfile
+  RestaurantProfile,
+  SaasPlanId,
+  TenantWorkspace
 } from '../types';
-import { INITIAL_MENU, INITIAL_TABLES, INITIAL_ORDERS, INITIAL_RESTAURANT_PROFILE } from '../data/seedData';
+import {
+  INITIAL_MENU,
+  INITIAL_TABLES,
+  INITIAL_ORDERS,
+  INITIAL_RESTAURANT_PROFILE,
+  INITIAL_TENANTS,
+  SAAS_PLANS
+} from '../data/seedData';
 import { sounds } from '../utils/audio';
 
-export type MainView = 'guest' | 'staff_kds' | 'staff_floor' | 'staff_overview';
+export type MainView = 'saas_landing' | 'guest' | 'staff_kds' | 'staff_floor' | 'staff_overview';
 export type GuestTab = 'menu' | 'wait' | 'call' | 'pay';
 
+export interface CreateTenantInput {
+  name: string;
+  tagline: string;
+  city: string;
+  phone: string;
+  email: string;
+  upiId: string;
+  adminPin: string;
+  plan: SaasPlanId;
+  billingCycle: 'monthly' | 'annual';
+  wifiSsid: string;
+  wifiPassword: string;
+}
+
 interface DineOSContextType {
+  // Multi-Tenant SaaS State
+  tenants: TenantWorkspace[];
+  activeTenantId: string;
+  activeTenant: TenantWorkspace;
+  switchTenant: (tenantId: string, openGuestTable?: TableId) => void;
+  createTenant: (input: CreateTenantInput) => TenantWorkspace;
+  updateSubscriptionPlan: (planId: SaasPlanId, billingCycle: 'monthly' | 'annual') => void;
+  saasBillingModalOpen: boolean;
+  setSaasBillingModalOpen: (open: boolean) => void;
+  createRestaurantModalOpen: boolean;
+  setCreateRestaurantModalOpen: (open: boolean, defaultPlan?: SaasPlanId) => void;
+  createRestaurantDefaultPlan: SaasPlanId;
+  enterGuestDemo: (tenantId?: string, tableId?: TableId) => void;
+
   // Navigation & UI View
   mainView: MainView;
   setMainView: (view: MainView) => void;
@@ -109,8 +146,81 @@ interface DineOSContextType {
 const DineOSContext = createContext<DineOSContextType | undefined>(undefined);
 
 const LOCAL_STORAGE_KEY = 'zaika_dineos_v1';
+const SAAS_STORAGE_KEY = 'zaika_dineos_saas_v1';
+
+const slugifyTenant = (name: string) =>
+  name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || `hotel-${Date.now().toString().slice(-4)}`;
 
 export const DineOSProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  // Multi-Tenant SaaS State
+  const [tenants, setTenants] = useState<TenantWorkspace[]>(() => {
+    if (typeof window !== 'undefined') {
+      const savedSaas = localStorage.getItem(SAAS_STORAGE_KEY);
+      if (savedSaas) {
+        try {
+          const parsed = JSON.parse(savedSaas);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed;
+          }
+        } catch {
+          // Fallback to default seed tenants
+        }
+      }
+      // Migrate legacy single-tenant local storage into 'zaika' workspace if present
+      const legacyMenu = localStorage.getItem(LOCAL_STORAGE_KEY + '_menu');
+      const legacyTables = localStorage.getItem(LOCAL_STORAGE_KEY + '_tables');
+      const legacyOrders = localStorage.getItem(LOCAL_STORAGE_KEY + '_orders');
+      const legacyProfile = localStorage.getItem(LOCAL_STORAGE_KEY + '_profile');
+      if (legacyMenu || legacyTables || legacyOrders || legacyProfile) {
+        try {
+          return INITIAL_TENANTS.map((t, idx) =>
+            idx === 0
+              ? {
+                  ...t,
+                  menu: legacyMenu ? JSON.parse(legacyMenu) : t.menu,
+                  tables: legacyTables ? JSON.parse(legacyTables) : t.tables,
+                  orders: legacyOrders ? JSON.parse(legacyOrders) : t.orders,
+                  profile: legacyProfile ? JSON.parse(legacyProfile) : t.profile
+                }
+              : t
+          );
+        } catch {
+          // Ignore corrupted legacy data
+        }
+      }
+    }
+    return INITIAL_TENANTS;
+  });
+
+  const [activeTenantId, setActiveTenantId] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const urlTenant = params.get('tenant');
+      if (urlTenant) {
+        return urlTenant.toLowerCase().trim();
+      }
+    }
+    return 'zaika';
+  });
+
+  // Resolve active tenant (falls back to first tenant if slug unknown)
+  const activeTenant =
+    tenants.find(t => t.id === activeTenantId) || tenants[0] || INITIAL_TENANTS[0];
+
+  // SaaS Modals
+  const [saasBillingModalOpen, setSaasBillingModalOpen] = useState<boolean>(false);
+  const [createRestaurantModalOpen, setCreateRestaurantModalOpenState] = useState<boolean>(false);
+  const [createRestaurantDefaultPlan, setCreateRestaurantDefaultPlan] = useState<SaasPlanId>('growth');
+
+  const setCreateRestaurantModalOpen = useCallback((open: boolean, defaultPlan?: SaasPlanId) => {
+    if (defaultPlan) setCreateRestaurantDefaultPlan(defaultPlan);
+    setCreateRestaurantModalOpenState(open);
+  }, []);
+
   // Staff Security & Privacy Lock (Defaults to locked for guest privacy)
   const [isStaffUnlocked, setIsStaffUnlocked] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -126,15 +236,24 @@ export const DineOSProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [staffAuthModalOpen, setStaffAuthModalOpen] = useState<boolean>(false);
   const [pendingStaffView, setPendingStaffView] = useState<MainView | null>(null);
 
-  // Navigation State parsed from initial URL (params, hash, or path)
-  // If staff is not unlocked, guests are strictly locked into 'guest' view
+  // Detect if user opened an explicit Table QR URL (e.g. ?table=T5 or /table/T5)
+  const hasExplicitTableInUrl = (() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('table')) return true;
+    return /table[=_/-]?(T[1-6]|[1-6])/i.test(window.location.href);
+  })();
+
+  // Navigation State parsed from initial URL
+  // - With ?table=... -> Strictly opens Private Guest Menu
+  // - Without ?table=... -> Opens SaaS Platform Hub (or unlocked Staff view if requested)
   const [mainView, setMainView] = useState<MainView>(() => {
     if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
       const isUnlocked = sessionStorage.getItem('zaika_staff_session') === 'true';
       if (isUnlocked) {
-        const params = new URLSearchParams(window.location.search);
         const v = params.get('view');
-        if (v && ['guest', 'staff_kds', 'staff_floor', 'staff_overview'].includes(v)) {
+        if (v && ['saas_landing', 'guest', 'staff_kds', 'staff_floor', 'staff_overview'].includes(v)) {
           return v as MainView;
         }
         const href = window.location.href.toLowerCase();
@@ -142,8 +261,11 @@ export const DineOSProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         if (href.includes('/staff/floor') || href.includes('floor')) return 'staff_floor';
         if (href.includes('/staff/overview') || href.includes('overview')) return 'staff_overview';
       }
+      if (hasExplicitTableInUrl) {
+        return 'guest';
+      }
     }
-    return 'guest';
+    return 'saas_landing';
   });
 
   const [guestTab, setGuestTab] = useState<GuestTab>(() => {
@@ -179,7 +301,6 @@ export const DineOSProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           return `T${clean}` as TableId;
         }
       }
-      // Also check hash and pathname (e.g., #table=T1 or /table/T1/menu)
       const fullUrl = window.location.href;
       const match = fullUrl.match(/table[=_/-]?(T[1-6]|[1-6])/i);
       if (match && match[1]) {
@@ -190,65 +311,89 @@ export const DineOSProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     return 'T5';
   });
 
-  // Sync table ID & view to URL for seamless QR scans and sharing
+  // Sync tenant, table ID & view to URL cleanly
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
         const url = new URL(window.location.href);
-        url.searchParams.set('table', selectedTableId);
-        if (mainView !== 'guest') {
-          url.searchParams.set('view', mainView);
-        } else {
+        if (mainView === 'saas_landing') {
+          url.searchParams.delete('table');
           url.searchParams.delete('view');
-        }
-        if (guestTab !== 'menu' && mainView === 'guest') {
-          url.searchParams.set('tab', guestTab);
-        } else {
           url.searchParams.delete('tab');
+          if (activeTenant.id !== 'zaika') {
+            url.searchParams.set('tenant', activeTenant.id);
+          } else {
+            url.searchParams.delete('tenant');
+          }
+        } else {
+          if (activeTenant.id !== 'zaika') {
+            url.searchParams.set('tenant', activeTenant.id);
+          } else {
+            url.searchParams.delete('tenant');
+          }
+          url.searchParams.set('table', selectedTableId);
+          if (mainView !== 'guest') {
+            url.searchParams.set('view', mainView);
+          } else {
+            url.searchParams.delete('view');
+          }
+          if (guestTab !== 'menu' && mainView === 'guest') {
+            url.searchParams.set('tab', guestTab);
+          } else {
+            url.searchParams.delete('tab');
+          }
         }
         window.history.replaceState({}, '', url.toString());
       } catch {
         // Fallback for isolated contexts
       }
     }
-  }, [selectedTableId, mainView, guestTab]);
+  }, [activeTenant.id, selectedTableId, mainView, guestTab]);
 
-  // Core Data
-  const [menu, setMenu] = useState<MenuItem[]>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEY + '_menu');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        // Fallback
-      }
+  // Persist SaaS multi-tenant state to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAAS_STORAGE_KEY, JSON.stringify(tenants));
+    } catch {
+      // Handle storage quota limits cleanly
     }
-    return INITIAL_MENU;
-  });
+  }, [tenants]);
 
-  const [tables, setTables] = useState<TableInfo[]>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEY + '_tables');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        // Fallback
-      }
-    }
-    return INITIAL_TABLES;
-  });
+  // Scoped Tenant Updaters (keeps all order/floor/KDS logic seamlessly isolated per restaurant!)
+  const menu = activeTenant.menu;
+  const tables = activeTenant.tables;
+  const orders = activeTenant.orders;
+  const restaurantProfile = activeTenant.profile;
 
-  const [orders, setOrders] = useState<Order[]>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEY + '_orders');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        // Fallback
-      }
-    }
-    return INITIAL_ORDERS;
-  });
+  const setMenu = useCallback((updater: React.SetStateAction<MenuItem[]>) => {
+    setTenants(prev =>
+      prev.map(t =>
+        t.id === activeTenant.id
+          ? { ...t, menu: typeof updater === 'function' ? updater(t.menu) : updater }
+          : t
+      )
+    );
+  }, [activeTenant.id]);
+
+  const setTables = useCallback((updater: React.SetStateAction<TableInfo[]>) => {
+    setTenants(prev =>
+      prev.map(t =>
+        t.id === activeTenant.id
+          ? { ...t, tables: typeof updater === 'function' ? updater(t.tables) : updater }
+          : t
+      )
+    );
+  }, [activeTenant.id]);
+
+  const setOrders = useCallback((updater: React.SetStateAction<Order[]>) => {
+    setTenants(prev =>
+      prev.map(t =>
+        t.id === activeTenant.id
+          ? { ...t, orders: typeof updater === 'function' ? updater(t.orders) : updater }
+          : t
+      )
+    );
+  }, [activeTenant.id]);
 
   // Guest Cart State
   const [cart, setCart] = useState<OrderItem[]>([]);
@@ -260,49 +405,165 @@ export const DineOSProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [callWaiterModalOpen, setCallWaiterModalOpen] = useState<boolean>(false);
   const [restaurantSetupModalOpen, setRestaurantSetupModalOpen] = useState<boolean>(false);
 
-  // Restaurant Business Profile
-  const [restaurantProfile, setRestaurantProfile] = useState<RestaurantProfile>(() => {
-    const saved = localStorage.getItem(LOCAL_STORAGE_KEY + '_profile');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        // Fallback
-      }
-    }
-    return INITIAL_RESTAURANT_PROFILE;
-  });
-
-  const updateRestaurantProfile = (updated: Partial<RestaurantProfile>) => {
+  const updateRestaurantProfile = useCallback((updated: Partial<RestaurantProfile>) => {
     sounds.playSuccess();
-    setRestaurantProfile(prev => {
-      const next = { ...prev, ...updated };
-      localStorage.setItem(LOCAL_STORAGE_KEY + '_profile', JSON.stringify(next));
-      return next;
-    });
-  };
+    setTenants(prev =>
+      prev.map(t =>
+        t.id === activeTenant.id
+          ? { ...t, profile: { ...t.profile, ...updated } }
+          : t
+      )
+    );
+  }, [activeTenant.id]);
 
-  // Persist menu, tables & orders to localStorage
-  useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEY + '_profile', JSON.stringify(restaurantProfile));
-  }, [restaurantProfile]);
+  // Switch active SaaS tenant workspace
+  const switchTenant = useCallback((tenantId: string, openGuestTable?: TableId) => {
+    sounds.playTap();
+    setActiveTenantId(tenantId);
+    setCart([]);
+    setSelectedDish(null);
+    if (openGuestTable) {
+      setSelectedTableId(openGuestTable);
+      setIsStaffUnlocked(false);
+      try {
+        sessionStorage.removeItem('zaika_staff_session');
+      } catch {
+        // Ignore
+      }
+      setMainView('guest');
+      setGuestTab('menu');
+    }
+  }, []);
 
-  useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEY + '_menu', JSON.stringify(menu));
-  }, [menu]);
+  // Enter pure Guest QR Mode (keeps SaaS & staff portals private)
+  const enterGuestDemo = useCallback((tenantId?: string, tableId: TableId = 'T5') => {
+    sounds.playSuccess();
+    if (tenantId) {
+      setActiveTenantId(tenantId);
+      setCart([]);
+    }
+    setSelectedTableId(tableId);
+    setIsStaffUnlocked(false);
+    try {
+      sessionStorage.removeItem('zaika_staff_session');
+    } catch {
+      // Ignore
+    }
+    setMainView('guest');
+    setGuestTab('menu');
+  }, []);
 
-  useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEY + '_tables', JSON.stringify(tables));
-  }, [tables]);
+  // Self-Serve SaaS Onboarding: Create a brand new isolated restaurant tenant
+  const createTenant = useCallback((input: CreateTenantInput): TenantWorkspace => {
+    sounds.playSuccess();
+    const baseSlug = slugifyTenant(input.name);
+    const exists = tenants.some(t => t.id === baseSlug);
+    const uniqueSlug = exists ? `${baseSlug}-${Date.now().toString().slice(-3)}` : baseSlug;
+    const planMeta = SAAS_PLANS.find(p => p.id === input.plan) || SAAS_PLANS[1];
 
-  useEffect(() => {
-    localStorage.setItem(LOCAL_STORAGE_KEY + '_orders', JSON.stringify(orders));
-  }, [orders]);
+    const newTenant: TenantWorkspace = {
+      id: uniqueSlug,
+      plan: input.plan,
+      billingCycle: input.billingCycle,
+      subscriptionStatus: 'trial',
+      trialDaysLeft: 14,
+      createdAt: Date.now(),
+      wifiSsid: input.wifiSsid.trim() || `${input.name.replace(/\s+/g, '')}_Guest`,
+      wifiPassword: input.wifiPassword.trim() || 'welcome2026',
+      profile: {
+        name: input.name.trim(),
+        tagline: input.tagline.trim() || 'Digital QR Ordering & Dine-in Experience',
+        legalEntity: `${input.name.trim()} Hospitality`,
+        fssaiNumber: '11526000000101',
+        gstin: '27AABCS0000A1Z5',
+        phone: input.phone.trim() || '+91 98765 00000',
+        email: input.email.trim() || `owner@${uniqueSlug}.in`,
+        address: input.city.trim() || 'Main Commercial Square',
+        city: input.city.trim() || 'India',
+        pincode: '400001',
+        upiId: input.upiId.trim() || `${uniqueSlug}@icici`,
+        merchantName: input.name.trim(),
+        paymentGateway: 'UPI_DIRECT',
+        anonymousMode: true,
+        adminPin: input.adminPin.trim() || '1234',
+        isRegistered: true
+      },
+      menu: INITIAL_MENU.map((item, idx) => ({
+        ...item,
+        id: `${uniqueSlug}-dish-${idx + 1}`
+      })),
+      tables: INITIAL_TABLES.map((t, idx) => ({
+        ...t,
+        status: idx === 4 ? 'ORDERING' : 'VACANT',
+        guests: idx === 4 ? ['Guest 1', 'Guest 2'] : ['Walk-in Guest'],
+        waiterRequest: { active: false },
+        currentOrderId: undefined
+      })),
+      orders: [],
+      invoices: [
+        {
+          id: `INV-${uniqueSlug.toUpperCase().slice(0, 4)}-TRIAL`,
+          date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+          planName: `${planMeta.name} (14-Day Free Trial)`,
+          amount: 0,
+          status: 'TRIAL'
+        }
+      ]
+    };
+
+    setTenants(prev => [newTenant, ...prev]);
+    setActiveTenantId(uniqueSlug);
+    setCart([]);
+    setSelectedTableId('T5');
+    setIsStaffUnlocked(true);
+    try {
+      sessionStorage.setItem('zaika_staff_session', 'true');
+    } catch {
+      // Ignore
+    }
+    setCreateRestaurantModalOpenState(false);
+    setMainView('staff_overview');
+    return newTenant;
+  }, [tenants]);
+
+  // Upgrade / Change SaaS Subscription Plan
+  const updateSubscriptionPlan = useCallback((planId: SaasPlanId, billingCycle: 'monthly' | 'annual') => {
+    sounds.playSuccess();
+    const planMeta = SAAS_PLANS.find(p => p.id === planId) || SAAS_PLANS[1];
+    const chargedAmount = billingCycle === 'annual' ? planMeta.priceAnnual : planMeta.priceMonthly;
+    setTenants(prev =>
+      prev.map(t =>
+        t.id === activeTenant.id
+          ? {
+              ...t,
+              plan: planId,
+              billingCycle,
+              subscriptionStatus: 'active',
+              trialDaysLeft: 0,
+              invoices: [
+                {
+                  id: `INV-${Date.now().toString().slice(-6)}`,
+                  date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+                  planName: `${planMeta.name} (${billingCycle === 'annual' ? 'Annual' : 'Monthly'})`,
+                  amount: chargedAmount,
+                  status: 'PAID'
+                },
+                ...t.invoices
+              ]
+            }
+          : t
+      )
+    );
+  }, [activeTenant.id]);
 
   // Guarded View Switcher: Intercepts staff views if not authenticated
   const handleSetMainView = useCallback((view: MainView) => {
     if (view === 'guest') {
       setMainView('guest');
+      return;
+    }
+    if (view === 'saas_landing') {
+      setMainView('saas_landing');
       return;
     }
     if (!isStaffUnlocked) {
@@ -788,31 +1049,52 @@ export const DineOSProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     }));
   };
 
-  // Reset Demo Data
+  // Reset Demo Data (Resets all SaaS tenant workspaces cleanly)
   const resetDemoData = () => {
     localStorage.removeItem(LOCAL_STORAGE_KEY + '_menu');
     localStorage.removeItem(LOCAL_STORAGE_KEY + '_tables');
     localStorage.removeItem(LOCAL_STORAGE_KEY + '_orders');
-    setMenu(INITIAL_MENU);
-    setTables(INITIAL_TABLES);
-    setOrders(INITIAL_ORDERS);
+    localStorage.removeItem(LOCAL_STORAGE_KEY + '_profile');
+    localStorage.removeItem(SAAS_STORAGE_KEY);
+    setTenants(INITIAL_TENANTS);
+    setActiveTenantId('zaika');
     setCart([]);
     setSelectedTableId('T5');
-    setMainView('guest');
     setGuestTab('menu');
     sounds.playSuccess();
   };
 
-  // Computed Metrics for Staff Overview
-  const activeOrdersCount = orders.filter(o => o.paymentStatus !== 'PAID').length + 42; // Seeded base + live
-  const totalSalesToday = orders.reduce((sum, o) => sum + (o.paymentStatus === 'PAID' ? o.totalAmount : o.subtotal), 0) + 47250;
+  // Computed Metrics for Staff Overview (scoped per tenant)
+  const baseOrderSeed = activeTenant.id === 'zaika' ? 42 : activeTenant.id === 'royal-spice' ? 28 : 14;
+  const baseSalesSeed = activeTenant.id === 'zaika' ? 47250 : activeTenant.id === 'royal-spice' ? 38400 : 12800;
+  const activeOrdersCount = orders.filter(o => o.paymentStatus !== 'PAID').length + baseOrderSeed;
+  const totalSalesToday = orders.reduce((sum, o) => sum + (o.paymentStatus === 'PAID' ? o.totalAmount : o.subtotal), 0) + baseSalesSeed;
   const occupiedTablesCount = tables.filter(t => t.status !== 'VACANT').length;
   const openWaiterRequestsCount = tables.filter(t => t.waiterRequest.active).length;
+
+  const effectiveMainView: MainView = isStaffUnlocked
+    ? mainView
+    : mainView === 'saas_landing'
+      ? 'saas_landing'
+      : 'guest';
 
   return (
     <DineOSContext.Provider
       value={{
-        mainView: isStaffUnlocked ? mainView : 'guest',
+        tenants,
+        activeTenantId: activeTenant.id,
+        activeTenant,
+        switchTenant,
+        createTenant,
+        updateSubscriptionPlan,
+        saasBillingModalOpen,
+        setSaasBillingModalOpen,
+        createRestaurantModalOpen,
+        setCreateRestaurantModalOpen,
+        createRestaurantDefaultPlan,
+        enterGuestDemo,
+
+        mainView: effectiveMainView,
         setMainView: handleSetMainView,
         guestTab,
         setGuestTab,

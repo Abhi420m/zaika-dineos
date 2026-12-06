@@ -1,4 +1,4 @@
-import { MenuItem, TableInfo, Order, QuizQuestion, RestaurantProfile } from '../types';
+import { MenuItem, TableInfo, Order, QuizQuestion, RestaurantProfile, SaasPlan, TenantWorkspace } from '../types';
 
 export const INITIAL_MENU: MenuItem[] = [
   {
@@ -594,3 +594,258 @@ export const INITIAL_RESTAURANT_PROFILE: RestaurantProfile = {
   adminPin: '1234',
   isRegistered: true
 };
+
+export const SAAS_PLANS: SaasPlan[] = [
+  {
+    id: 'starter',
+    name: 'Starter Cafe',
+    tagline: 'For cafes, dhabas & quick-service bistros going digital',
+    priceMonthly: 999,
+    priceAnnual: 799,
+    maxTables: 6,
+    monthlyOrderLimit: 500,
+    features: [
+      'Up to 6 Table QR Standees',
+      'Mobile-First Guest Digital Menu',
+      '0% Fee Direct Bank UPI QR',
+      'GST Digital Bills & 1-Tap Reviews',
+      'Guest Privacy Lock (Zero App Login)'
+    ]
+  },
+  {
+    id: 'growth',
+    name: 'Growth Bistro',
+    tagline: 'Complete table ordering, Kitchen KDS & Live Floor operations',
+    badge: 'Most Popular',
+    priceMonthly: 2499,
+    priceAnnual: 1999,
+    maxTables: 25,
+    monthlyOrderLimit: 'Unlimited',
+    highlighted: true,
+    features: [
+      'Up to 25 Smart Table QRs',
+      '3-Station Kitchen Display (Tandoor/Curry/Drinks)',
+      'Live Floor Map & 1-Tap Waiter Alerts',
+      'Split-by-Guest Billing & Custom Tips',
+      'While-You-Wait Quiz & Wi-Fi Auto-Share'
+    ]
+  },
+  {
+    id: 'enterprise',
+    name: 'Enterprise Chain',
+    tagline: 'For luxury hotels, multi-outlet groups & high-volume dining',
+    badge: 'Multi-Outlet',
+    priceMonthly: 5999,
+    priceAnnual: 4799,
+    maxTables: 100,
+    monthlyOrderLimit: 'Unlimited',
+    features: [
+      'Unlimited Tables & Multi-Outlet Console',
+      'White-Label Custom Restaurant Domain',
+      'Razorpay / Stripe + Direct UPI Hybrid',
+      'Role-Based Staff PINs & Audit Logs',
+      '24x7 Priority Onboarding & Dedicated Cloud'
+    ]
+  }
+];
+
+export const INITIAL_TENANTS: TenantWorkspace[] = [
+  {
+    id: 'zaika',
+    plan: 'growth',
+    billingCycle: 'annual',
+    subscriptionStatus: 'active',
+    trialDaysLeft: 0,
+    createdAt: Date.now() - 86400000 * 45,
+    wifiSsid: 'Zaika_Guest_5G',
+    wifiPassword: 'zaika2026',
+    profile: INITIAL_RESTAURANT_PROFILE,
+    menu: INITIAL_MENU,
+    tables: INITIAL_TABLES,
+    orders: INITIAL_ORDERS,
+    invoices: [
+      {
+        id: 'INV-ZAI-2026-11',
+        date: '01 Nov 2026',
+        planName: 'Growth Bistro (Annual)',
+        amount: 1999,
+        status: 'PAID'
+      },
+      {
+        id: 'INV-ZAI-2026-10',
+        date: '01 Oct 2026',
+        planName: 'Growth Bistro (Annual)',
+        amount: 1999,
+        status: 'PAID'
+      }
+    ]
+  },
+  {
+    id: 'royal-spice',
+    plan: 'enterprise',
+    billingCycle: 'monthly',
+    subscriptionStatus: 'active',
+    trialDaysLeft: 0,
+    createdAt: Date.now() - 86400000 * 18,
+    wifiSsid: 'RoyalSpice_VIP',
+    wifiPassword: 'jaipur2026',
+    profile: {
+      name: 'Royal Spice Heritage',
+      tagline: 'Rajasthani Royal Thali & Charcoal Tandoor',
+      legalEntity: 'Pink City Heritage Hospitality LLP',
+      fssaiNumber: '12224011000891',
+      gstin: '08AABCR8912K1Z3',
+      phone: '+91 98290 11223',
+      email: 'concierge@royalspice.in',
+      address: 'MI Road, Panch Batti Heritage Arcade',
+      city: 'Jaipur, Rajasthan',
+      pincode: '302001',
+      upiId: 'royalspice@hdfcbank',
+      merchantName: 'Royal Spice Heritage',
+      paymentGateway: 'UPI_DIRECT',
+      razorpayKeyId: 'rzp_live_RoyalSpice88',
+      anonymousMode: true,
+      adminPin: '1234',
+      isRegistered: true
+    },
+    menu: [
+      {
+        ...INITIAL_MENU[0],
+        id: 'rs-1',
+        name: 'Rajputana Paneer Butter Masala',
+        hindiName: 'राजपूताना पनीर बटर मसाला',
+        priceHalf: 280,
+        priceFull: 440,
+        popularTag: 'Signature'
+      },
+      {
+        ...INITIAL_MENU[1],
+        id: 'rs-2',
+        name: 'Jodhpuri Dal Baati Churma Bowl',
+        hindiName: 'दाल बाटी चूरमा',
+        priceHalf: 260,
+        priceFull: 410,
+        popularTag: 'Chef Special'
+      },
+      INITIAL_MENU[2],
+      INITIAL_MENU[3],
+      INITIAL_MENU[4],
+      INITIAL_MENU[5]
+    ],
+    tables: INITIAL_TABLES.map((t, idx) => ({
+      ...t,
+      section: idx < 3 ? 'Main Dining' : 'Chef Terrace',
+      guests: idx === 4 ? ['Kabir', 'Meera'] : t.guests,
+      waiterRequest: { active: false },
+      currentOrderId: idx === 4 ? 'ord-rs-101' : undefined,
+      status: idx === 4 ? 'COOKING' : idx < 2 ? 'EATING' : 'VACANT'
+    })),
+    orders: [
+      {
+        id: 'ord-rs-101',
+        orderNumber: 'ORD-501',
+        tableId: 'T5',
+        status: 'COOKING',
+        createdAt: Date.now() - 480000,
+        sentToKitchenAt: Date.now() - 420000,
+        subtotal: 720,
+        taxGst: 36,
+        tipAmount: 72,
+        tipPercentage: 10,
+        totalAmount: 828,
+        paymentStatus: 'UNPAID',
+        items: [
+          {
+            id: 'rs-oi-1',
+            menuItemId: 'rs-1',
+            name: 'Rajputana Paneer Butter Masala',
+            portion: 'Full',
+            unitPrice: 440,
+            quantity: 1,
+            spiceChoice: 'Medium',
+            addons: [],
+            assignedGuest: 'Kabir',
+            station: 'CURRY',
+            itemStatus: 'Cooking',
+            totalPrice: 440
+          },
+          {
+            id: 'rs-oi-2',
+            menuItemId: 'rs-2',
+            name: 'Jodhpuri Dal Baati Churma Bowl',
+            portion: 'Half',
+            unitPrice: 280,
+            quantity: 1,
+            spiceChoice: 'Mild',
+            addons: [],
+            assignedGuest: 'Meera',
+            station: 'CURRY',
+            itemStatus: 'Ready',
+            totalPrice: 280
+          }
+        ]
+      }
+    ],
+    invoices: [
+      {
+        id: 'INV-RSH-2026-11',
+        date: '15 Nov 2026',
+        planName: 'Enterprise Chain (Monthly)',
+        amount: 5999,
+        status: 'PAID'
+      }
+    ]
+  },
+  {
+    id: 'chai-junction',
+    plan: 'starter',
+    billingCycle: 'monthly',
+    subscriptionStatus: 'trial',
+    trialDaysLeft: 11,
+    createdAt: Date.now() - 86400000 * 3,
+    wifiSsid: 'ChaiJunction_Free',
+    wifiPassword: 'chai2026',
+    profile: {
+      name: 'Chai & Chaat Express',
+      tagline: 'Artisanal Kulhad Chai, Tandoori Rolls & Street Bites',
+      legalEntity: 'Chai Express Foods OPC',
+      fssaiNumber: '11224033000512',
+      gstin: '29AABCC4521M1Z8',
+      phone: '+91 99001 44556',
+      email: 'hello@chaijunction.in',
+      address: '100 Feet Road, Indiranagar',
+      city: 'Bengaluru, Karnataka',
+      pincode: '560038',
+      upiId: 'chaijunction@ybl',
+      merchantName: 'Chai & Chaat Express',
+      paymentGateway: 'UPI_DIRECT',
+      anonymousMode: true,
+      adminPin: '1234',
+      isRegistered: true
+    },
+    menu: [
+      INITIAL_MENU[4],
+      INITIAL_MENU[5],
+      INITIAL_MENU[6],
+      INITIAL_MENU[7],
+      INITIAL_MENU[3]
+    ],
+    tables: INITIAL_TABLES.map((t, idx) => ({
+      ...t,
+      guests: idx === 4 ? ['Aarav', 'Neha'] : ['Walk-in Guest'],
+      waiterRequest: { active: false },
+      currentOrderId: undefined,
+      status: idx < 3 ? 'ORDERING' : 'VACANT'
+    })),
+    orders: [],
+    invoices: [
+      {
+        id: 'INV-CJX-TRIAL',
+        date: '02 Dec 2026',
+        planName: 'Starter Cafe (14-Day Free Trial)',
+        amount: 0,
+        status: 'TRIAL'
+      }
+    ]
+  }
+];

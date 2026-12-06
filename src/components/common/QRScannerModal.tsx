@@ -25,7 +25,9 @@ export const QRScannerModal: React.FC = () => {
     selectedTableId,
     setSelectedTableId,
     setMainView,
-    setGuestTab
+    setGuestTab,
+    activeTenant,
+    restaurantProfile
   } = useDineOS();
 
   const [activeTab, setActiveTab] = useState<'table_qr' | 'select' | 'scan'>('table_qr');
@@ -64,27 +66,31 @@ export const QRScannerModal: React.FC = () => {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<string | null>(null);
 
-  // Calculate current target URL for a table (guaranteed no 404 on GitHub Pages or Localhost)
+  // Calculate current target URL for a table (includes SaaS tenant slug & table ID, zero 404s)
   const getTableUrl = (tId: TableId) => {
-    if (typeof window === 'undefined') return `/?table=${tId}`;
+    const querySuffix = activeTenant.id === 'zaika'
+      ? `?table=${tId}`
+      : `?tenant=${encodeURIComponent(activeTenant.id)}&table=${tId}`;
+
+    if (typeof window === 'undefined') return `/${querySuffix}`;
 
     const basePath = getCleanBasePath();
 
     // 1. If running on GitHub Pages or any hosted production domain:
     // Ensures the exact repo subpath (e.g. /zaika-dineos/) is included so phone scans NEVER 404!
     if (isHosted) {
-      return `${window.location.origin}${basePath}?table=${tId}`;
+      return `${window.location.origin}${basePath}${querySuffix}`;
     }
 
     // 2. If running locally with localhost override:
     if (useLocalhost) {
-      return `http://localhost:5174${basePath}?table=${tId}`;
+      return `http://localhost:5174${basePath}${querySuffix}`;
     }
 
     // 3. If running locally with LAN IP for testing across phones on the same Wi-Fi:
     const host = customHost.trim() || '10.204.81.147:5174';
     const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:';
-    return `${protocol}//${host}${basePath}?table=${tId}`;
+    return `${protocol}//${host}${basePath}${querySuffix}`;
   };
 
   // Generate real scannable QR code data URLs
@@ -114,7 +120,7 @@ export const QRScannerModal: React.FC = () => {
     };
 
     generateQrs();
-  }, [qrModalOpen, customHost, useLocalhost, tables]);
+  }, [qrModalOpen, customHost, useLocalhost, tables, activeTenant.id]);
 
   // Handle Real Camera Activation in 'scan' tab
   useEffect(() => {
@@ -381,7 +387,7 @@ export const QRScannerModal: React.FC = () => {
                 <div className="mx-auto max-w-sm p-6 bg-gradient-to-b from-amber-50 via-amber-50 to-orange-100 rounded-3xl shadow-2xl text-slate-950 border-4 border-amber-500/60 relative">
                   <div className="text-center mb-2">
                     <span className="text-[10px] font-black tracking-widest text-amber-900 uppercase">
-                      Zaika Indian Bistro
+                      {restaurantProfile.name}
                     </span>
                     <h3 className="text-2xl font-black text-slate-950 font-serif">
                       TABLE {standeeTable}
@@ -408,8 +414,8 @@ export const QRScannerModal: React.FC = () => {
                   </div>
 
                   <div className="mt-3 pt-2.5 border-t border-amber-900/20 text-xs text-amber-950 space-y-0.5">
-                    <p>⚡ WiFi: <strong className="font-mono">Zaika_Guest_5G</strong></p>
-                    <p>🔑 Key: <strong className="font-mono">zaika2026</strong></p>
+                    <p>⚡ WiFi: <strong className="font-mono">{activeTenant.wifiSsid}</strong></p>
+                    <p>🔑 Key: <strong className="font-mono">{activeTenant.wifiPassword}</strong></p>
                   </div>
 
                   <div className="mt-2 text-[10px] text-amber-800 font-mono truncate">
@@ -452,8 +458,8 @@ export const QRScannerModal: React.FC = () => {
                     onClick={() => handleSelectTable(t.id)}
                     className="p-3 bg-gradient-to-b from-amber-50 to-orange-100 rounded-2xl shadow-md text-slate-950 border-2 border-amber-500/50 text-center cursor-pointer hover:scale-105 transition-transform"
                   >
-                    <span className="text-[9px] font-black tracking-wider text-amber-900 uppercase block">
-                      ZAIKA BISTRO
+                    <span className="text-[9px] font-black tracking-wider text-amber-900 uppercase block truncate">
+                      {restaurantProfile.name}
                     </span>
                     <h4 className="text-base font-black font-serif text-slate-950">
                       TABLE {t.id}

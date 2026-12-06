@@ -479,7 +479,7 @@ export const PayBillView: React.FC = () => {
           <div className="pt-3 border-t border-slate-800 space-y-3">
             <div className="text-center">
               <h5 className="text-sm font-extrabold text-white">
-                How was your meal at Zaika today?
+                How was your meal at {restaurantProfile.name} today?
               </h5>
               <p className="text-[11px] text-slate-400">
                 1-tap feedback helps our tandoor & curry chefs maintain top quality

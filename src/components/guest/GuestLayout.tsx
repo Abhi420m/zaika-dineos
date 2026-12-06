@@ -24,11 +24,10 @@ export const GuestLayout: React.FC = () => {
   const {
     guestTab,
     setGuestTab,
-    isDeviceFrame,
     selectedTableId,
     activeTable,
-    cart,
-    setCartDrawerOpen,
+    activeTenant,
+    restaurantProfile,
     setCallWaiterModalOpen,
     getCurrentOrderForTable,
     isStaffUnlocked,
@@ -36,7 +35,6 @@ export const GuestLayout: React.FC = () => {
   } = useDineOS();
 
   const currentOrder = getCurrentOrderForTable(selectedTableId);
-  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const navItems = [
     { id: 'menu', label: 'Digital Menu', icon: Utensils, badge: null },
@@ -77,7 +75,7 @@ export const GuestLayout: React.FC = () => {
 
           <div className="flex items-center gap-2 text-[11px] text-slate-400 bg-slate-950 px-2.5 py-1 rounded-full border border-slate-800">
             <Wifi className="w-3 h-3 text-emerald-400" />
-            <span>WiFi: <strong className="text-slate-200 font-mono">Zaika_Guest_5G</strong></span>
+            <span>WiFi: <strong className="text-slate-200 font-mono">{activeTenant.wifiSsid}</strong></span>
           </div>
         </div>
       </div>
@@ -116,7 +114,7 @@ export const GuestLayout: React.FC = () => {
           <span>100% Guest Privacy • No App Download • No Phone Number Required</span>
         </p>
         <p className="text-[10px] text-slate-600">
-          Zaika Indian Bistro • FSSAI Lic. 11524021000345 • Powered by Zaika DineOS
+          {restaurantProfile.name} • FSSAI Lic. {restaurantProfile.fssaiNumber} • Powered by Zaika DineOS
         </p>
         {!isStaffUnlocked && (
           <div className="pt-2">
